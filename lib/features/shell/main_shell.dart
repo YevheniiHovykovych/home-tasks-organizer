@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/widgets.dart';
+import '../../data/services/analytics_service.dart';
 import '../home/home_screen.dart';
 import '../household/household_screen.dart';
 import '../profile/profile_screen.dart';
@@ -48,12 +49,24 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
+  /// Назви екранів вкладок для Firebase Analytics (подія screen_view).
+  static const _tabNames = ['home', 'task_list', 'household', 'profile'];
+
   late int _index;
 
   @override
   void initState() {
     super.initState();
     _index = widget.initialIndex;
+    AnalyticsService.instance.logScreen(_tabNames[_index]);
+  }
+
+  /// Перемикає вкладку й повідомляє аналітику про перегляд екрана:
+  /// вкладки не є окремими маршрутами, тому спостерігач навігатора
+  /// їх не бачить.
+  void _selectTab(int index) {
+    setState(() => _index = index);
+    AnalyticsService.instance.logScreen(_tabNames[index]);
   }
 
   /// Перехід «FAB «+» → Нове завдання» (екран 04 у схемі навігації).
@@ -71,7 +84,7 @@ class _MainShellState extends State<MainShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          HomeScreen(onOpenProfile: () => setState(() => _index = 3)),
+          HomeScreen(onOpenProfile: () => _selectTab(3)),
           const TaskListScreen(),
           HouseholdScreen(hasHousehold: widget.hasHousehold),
           const ProfileScreen(),
@@ -90,7 +103,7 @@ class _MainShellState extends State<MainShell> {
           : null,
       bottomNavigationBar: AppBottomNav(
         currentIndex: _index,
-        onTap: (index) => setState(() => _index = index),
+        onTap: _selectTab,
       ),
     );
   }

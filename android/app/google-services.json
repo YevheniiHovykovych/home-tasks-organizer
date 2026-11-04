@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "678717102643",
+    "project_id": "home-tasks-organizer",
+    "storage_bucket": "home-tasks-organizer.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:678717102643:android:d265837f183fcce83c6146",
+        "android_client_info": {
+          "package_name": "com.example.home_tasks_organizer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAeHh1_Jn1uu0OLujUhGCbgHIohMMKKerg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

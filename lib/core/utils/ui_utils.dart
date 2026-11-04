@@ -14,6 +14,43 @@ void showAppMessage(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
+/// Показує повідомлення про помилку (SnackBar червоного кольору).
+void showAppError(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: AppColors.error),
+    );
+}
+
+/// Показує вікно підтвердження дії. Повертає `true`, якщо користувач
+/// натиснув кнопку підтвердження, і `false` — якщо скасував.
+Future<bool> showConfirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Скасувати'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return result ?? false;
+}
+
 /// Показує нижню панель із переліком варіантів і повертає обраний.
 ///
 /// Обраний на цей момент варіант [selected] позначається галочкою.

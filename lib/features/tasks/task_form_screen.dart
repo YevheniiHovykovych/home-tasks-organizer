@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_dimens.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/ui_utils.dart';
+import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/mock_data.dart';
 import '../../data/models/task.dart';
@@ -10,8 +11,9 @@ import '../../data/models/task.dart';
 /// Екран «Нове завдання» (макет 04_taskform).
 ///
 /// Якщо передано [task], екран працює в режимі редагування.
-/// Стан екрана — лише обрані значення полів вибору; текстові поля
-/// отримують початкові значення через `initialValue`.
+/// Стан екрана — обрані значення полів вибору та ключ форми для перевірки
+/// назви й опису; текстові поля отримують початкові значення через
+/// `initialValue`.
 class TaskFormScreen extends StatefulWidget {
   const TaskFormScreen({super.key, this.task});
 
@@ -22,6 +24,7 @@ class TaskFormScreen extends StatefulWidget {
 }
 
 class _TaskFormScreenState extends State<TaskFormScreen> {
+  final _formKey = GlobalKey<FormState>();
   String? _category;
   String? _assignee;
   DateTime? _dueDate;
@@ -105,6 +108,7 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
 
   /// Без бізнес-логіки: дані не зберігаються, лише повідомлення.
   void _save() {
+    if (!_formKey.currentState!.validate()) return;
     showAppMessage(
       context,
       _isEditing ? 'Зміни збережено (демо)' : 'Завдання створено (демо)',
@@ -128,60 +132,66 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
       ),
       body: SingleChildScrollView(
         padding: AppSpacing.screen,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: AppSpacing.l,
-          children: [
-            AppTextField(
-              label: 'Назва завдання',
-              initialValue: task?.title,
-              textInputAction: TextInputAction.next,
-            ),
-            AppTextField(
-              label: 'Опис',
-              initialValue: task?.description,
-              keyboardType: TextInputType.multiline,
-              maxLines: 3,
-            ),
-            AppPickerField(
-              label: 'Категорія',
-              value: _category,
-              placeholder: 'Оберіть категорію',
-              onTap: _pickCategory,
-            ),
-            AppPickerField(
-              label: 'Виконавець',
-              value: _assignee,
-              placeholder: 'Оберіть виконавця',
-              onTap: _pickAssignee,
-            ),
-            AppPickerField(
-              label: 'Строк виконання',
-              value: dueDate == null ? null : formatDateTime(dueDate),
-              placeholder: 'Оберіть дату й час',
-              onTap: _pickDeadline,
-            ),
-            Row(
-              spacing: AppSpacing.s,
-              children: [
-                for (final priority in TaskPriority.values)
-                  AppChoiceChip(
-                    label: priority.label,
-                    selected: priority == _priority,
-                    onTap: () => setState(() => _priority = priority),
-                  ),
-              ],
-            ),
-            // Активне поле замість підпису-«заглушки»: натискання
-            // відкриває вікно з варіантами повторення.
-            AppPickerField(
-              label: 'Повторювати завдання',
-              value: _repeat.label,
-              icon: Icons.repeat,
-              onTap: _pickRepeat,
-            ),
-            PrimaryButton(label: 'Зберегти', onPressed: _save),
-          ],
+        child: Form(
+          key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacing.l,
+            children: [
+              AppTextField(
+                label: 'Назва завдання',
+                initialValue: task?.title,
+                textInputAction: TextInputAction.next,
+                validator: Validators.taskTitle,
+              ),
+              AppTextField(
+                label: 'Опис',
+                initialValue: task?.description,
+                keyboardType: TextInputType.multiline,
+                maxLines: 3,
+                validator: Validators.taskDescription,
+              ),
+              AppPickerField(
+                label: 'Категорія',
+                value: _category,
+                placeholder: 'Оберіть категорію',
+                onTap: _pickCategory,
+              ),
+              AppPickerField(
+                label: 'Виконавець',
+                value: _assignee,
+                placeholder: 'Оберіть виконавця',
+                onTap: _pickAssignee,
+              ),
+              AppPickerField(
+                label: 'Строк виконання',
+                value: dueDate == null ? null : formatDateTime(dueDate),
+                placeholder: 'Оберіть дату й час',
+                onTap: _pickDeadline,
+              ),
+              Row(
+                spacing: AppSpacing.s,
+                children: [
+                  for (final priority in TaskPriority.values)
+                    AppChoiceChip(
+                      label: priority.label,
+                      selected: priority == _priority,
+                      onTap: () => setState(() => _priority = priority),
+                    ),
+                ],
+              ),
+              // Активне поле замість підпису-«заглушки»: натискання
+              // відкриває вікно з варіантами повторення.
+              AppPickerField(
+                label: 'Повторювати завдання',
+                value: _repeat.label,
+                icon: Icons.repeat,
+                onTap: _pickRepeat,
+              ),
+              PrimaryButton(label: 'Зберегти', onPressed: _save),
+            ],
+          ),
         ),
       ),
     );
