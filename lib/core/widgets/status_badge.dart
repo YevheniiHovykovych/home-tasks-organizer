@@ -13,6 +13,7 @@ extension TaskStatusColor on TaskStatus {
       TaskStatus.inProgress => AppColors.amber,
       TaskStatus.done => AppColors.green,
       TaskStatus.overdue => AppColors.red,
+      TaskStatus.cancelled => AppColors.textSecondary,
     };
   }
 }

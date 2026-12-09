@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_tasks_organizer/core/utils/validators.dart';
 import 'package:home_tasks_organizer/core/widgets/widgets.dart';
+import 'package:home_tasks_organizer/data/repositories/settings_repository.dart';
+import 'package:home_tasks_organizer/features/profile/settings_section.dart';
+import 'package:home_tasks_organizer/features/settings/cubit/settings_cubit.dart';
+
+import 'support/fakes.dart';
 
 void main() {
   group('Validators', () {
@@ -72,6 +78,26 @@ void main() {
     expect(
       find.text('Введіть коректну адресу електронної пошти'),
       findsOneWidget,
+    );
+  });
+
+  testWidgets('Перемикач налаштувань оновлює стан і сховище', (tester) async {
+    final storage = MemoryKeyValueStorage();
+    await tester.pumpWidget(
+      BlocProvider(
+        create: (_) => SettingsCubit(PreferencesSettingsRepository(storage)),
+        child: const MaterialApp(
+          home: Scaffold(body: SettingsSection()),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Приховувати виконані завдання'));
+    await tester.pumpAndSettle();
+
+    expect(
+      storage.values[PreferencesSettingsRepository.hideCompletedKey],
+      isTrue,
     );
   });
 }

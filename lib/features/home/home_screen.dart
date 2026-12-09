@@ -1,28 +1,46 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimens.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/load_status.dart';
 import '../../core/widgets/widgets.dart';
-import '../../data/mock_data.dart';
-import '../tasks/task_details_screen.dart';
+import '../../data/models/task.dart';
+import '../auth/auth_context.dart';
+import '../household/cubit/household_cubit.dart';
+import '../notifications/cubit/notifications_cubit.dart';
+import '../notifications/notifications_screen.dart';
+import '../settings/cubit/settings_cubit.dart';
+import '../tasks/bloc/task_query.dart';
+import '../tasks/bloc/tasks_bloc.dart';
+import '../tasks/bloc/tasks_state.dart';
+import '../tasks/widgets/task_tile.dart';
 
 /// Головний екран (макет 03_home): статистика та найближчі завдання.
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.onOpenProfile});
+  const HomeScreen({
+    super.key,
+    required this.onOpenProfile,
+    required this.onOpenHousehold,
+  });
 
-  /// Перехід на вкладку «Профіль» (іконка в правому куті панелі).
+  /// Перехід на вкладку «Профіль» (піктограма в панелі).
   final VoidCallback onOpenProfile;
+
+  /// Перехід на вкладку «Дім», коли домогосподарства ще немає.
+  final VoidCallback onOpenHousehold;
 
   @override
   Widget build(BuildContext context) {
-    // Без бізнес-логіки: беремо перші три завдання з тестових даних.
-    final nearestTasks = MockData.tasks.take(3);
+    final householdState = context.watch<HouseholdCubit>().state;
+    final household = householdState.household;
 
     return Scaffold(
       appBar: AppTopBar(
-        title: MockData.householdName,
+        title: household?.name ?? 'Головна',
         actions: [
+          const _NotificationsButton(),
           IconButton(
             tooltip: 'Профіль',
             icon: const Icon(Icons.person),
@@ -30,45 +48,139 @@ class HomeScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.l,
-          AppSpacing.l,
-          AppSpacing.l,
-          AppSpacing.fabSafeBottom,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: AppSpacing.l,
-          children: [
-            const Row(
-              spacing: AppSpacing.s,
-              children: [
-                StatTile(
-                  value: MockData.activeCount,
-                  label: 'Активні',
-                  color: AppColors.blue,
-                ),
-                StatTile(
-                  value: MockData.doneCount,
-                  label: 'Виконано',
-                  color: AppColors.green,
-                ),
-                StatTile(
-                  value: MockData.overdueCount,
-                  label: 'Прострочено',
-                  color: AppColors.red,
-                ),
-              ],
-            ),
-            const Text('Найближчі завдання', style: AppTextStyles.subtitle),
-            for (final task in nearestTasks)
-              TaskCard(
-                task: task,
-                onTap: () => TaskDetailsScreen.open(context, task),
+      body: BlocBuilder<TasksBloc, TasksState>(
+        builder: (context, state) {
+          if (state.status == LoadStatus.failure ||
+              householdState.status == LoadStatus.failure) {
+            return const StateMessage(
+              icon: Icons.error_outline,
+              text: 'Не вдалося завантажити дані',
+            );
+          }
+          if (state.status != LoadStatus.ready ||
+              householdState.status != LoadStatus.ready) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (household == null) {
+            return StateMessage(
+              icon: Icons.home_outlined,
+              text:
+                  'Створіть домогосподарство або приєднайтеся до наявного, '
+                  'щоб додавати завдання',
+              actionLabel: 'Перейти на вкладку «Дім»',
+              onAction: onOpenHousehold,
+            );
+          }
+          return _Dashboard(state: state);
+        },
+      ),
+    );
+  }
+}
+
+/// Вміст головного екрана на сліверах: сітка статистики та список
+/// найближчих завдань прокручуються як одне ціле.
+class _Dashboard extends StatelessWidget {
+  const _Dashboard({required this.state});
+
+  final TasksState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final nearest = queryTasks(
+      state.tasks,
+      currentUserId: context.currentUserId,
+      hideCompleted: true,
+    ).take(5).toList();
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: AppSpacing.screen,
+          sliver: SliverGrid.count(
+            crossAxisCount: 3,
+            crossAxisSpacing: AppSpacing.s,
+            childAspectRatio: 1.6,
+            children: [
+              StatTile(
+                value: state.activeCount,
+                label: 'Активні',
+                color: AppColors.blue,
               ),
-          ],
+              StatTile(
+                value: state.countByStatus(TaskStatus.done),
+                label: 'Виконано',
+                color: AppColors.green,
+              ),
+              StatTile(
+                value: state.countByStatus(TaskStatus.overdue),
+                label: 'Прострочено',
+                color: AppColors.red,
+              ),
+            ],
+          ),
         ),
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.l,
+              0,
+              AppSpacing.l,
+              AppSpacing.l,
+            ),
+            child: Text('Найближчі завдання', style: AppTextStyles.subtitle),
+          ),
+        ),
+        if (nearest.isEmpty)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: AppSpacing.l),
+              child: Text(
+                'Активних завдань немає',
+                style: AppTextStyles.bodyMuted,
+              ),
+            ),
+          ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.l,
+            0,
+            AppSpacing.l,
+            AppSpacing.fabSafeBottom,
+          ),
+          sliver: SliverList.separated(
+            itemCount: nearest.length,
+            itemBuilder: (context, index) => TaskTile(task: nearest[index]),
+            separatorBuilder: (context, index) =>
+                const SizedBox(height: AppSpacing.l),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Піктограма сповіщень із лічильником непрочитаних.
+class _NotificationsButton extends StatelessWidget {
+  const _NotificationsButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final remindersEnabled = context.select<SettingsCubit, bool>(
+      (cubit) => cubit.state.remindersEnabled,
+    );
+    final unread = context.select<NotificationsCubit, int>(
+      (cubit) =>
+          cubit.state.unreadCount(remindersEnabled: remindersEnabled),
+    );
+
+    return IconButton(
+      tooltip: 'Сповіщення',
+      onPressed: () => NotificationsScreen.open(context),
+      icon: Badge(
+        isLabelVisible: unread > 0,
+        label: Text('$unread'),
+        child: const Icon(Icons.notifications_none),
       ),
     );
   }

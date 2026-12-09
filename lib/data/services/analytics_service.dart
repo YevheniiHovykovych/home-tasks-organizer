@@ -6,14 +6,17 @@ import 'package:flutter/foundation.dart';
 /// Помилки аналітики ніколи не переривають роботу застосунку:
 /// кожен виклик виконується через [_safe].
 class AnalyticsService {
-  AnalyticsService({FirebaseAnalytics? analytics})
-    : _analytics = analytics ?? FirebaseAnalytics.instance;
+  AnalyticsService({FirebaseAnalytics? analytics}) : _override = analytics;
 
   /// Єдиний екземпляр, який використовує застосунок. Створюється під час
   /// першого звернення, тобто вже після `Firebase.initializeApp()`.
   static final AnalyticsService instance = AnalyticsService();
 
-  final FirebaseAnalytics _analytics;
+  final FirebaseAnalytics? _override;
+
+  /// Звернення до Firebase відкладене до першого виклику, тому в тестах
+  /// без Firebase помилку перехоплює [_safe].
+  FirebaseAnalytics get _analytics => _override ?? FirebaseAnalytics.instance;
 
   /// Спостерігач навігатора: автоматично надсилає подію `screen_view`
   /// для кожного іменованого маршруту (`RouteSettings.name`).

@@ -27,6 +27,7 @@ class StatTile extends StatelessWidget {
         border: Border.all(color: color, width: 2),
       ),
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         spacing: 2,
         children: [

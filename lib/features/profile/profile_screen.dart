@@ -1,40 +1,91 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimens.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/utils/load_status.dart';
 import '../../core/utils/ui_utils.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
-import '../../data/repositories/auth_failure.dart';
-import '../../data/repositories/auth_repository.dart';
+import '../../data/models/user_profile.dart';
 import '../../data/services/crash_service.dart';
-import '../auth/auth_gate.dart';
+import '../auth/bloc/auth_bloc.dart';
+import '../auth/bloc/auth_event.dart';
 import 'change_password_screen.dart';
+import 'cubit/profile_cubit.dart';
 import 'photo_picker_sheet.dart';
+import 'settings_section.dart';
 
-/// Екран «Профіль» (макет 07_profile): дані користувача з Firebase
-/// Authentication, зміна імені та фото, зміна пароля, вихід з акаунта.
-class ProfileScreen extends StatefulWidget {
+/// Екран «Профіль» (макет 07_profile): перегляд і редагування даних
+/// користувача, налаштування, зміна пароля, вихід.
+class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: const AppTopBar(title: 'Профіль'),
+      body: BlocConsumer<ProfileCubit, ProfileState>(
+        listenWhen: (previous, current) =>
+            current.message != null || current.errorMessage != null,
+        listener: (context, state) {
+          final error = state.errorMessage;
+          final message = state.message;
+          if (error != null) {
+            showAppError(context, error);
+          } else if (message != null) {
+            showAppMessage(context, message);
+          }
+        },
+        builder: (context, state) {
+          final profile = state.profile;
+          if (profile == null) {
+            return state.status == LoadStatus.failure
+                ? const StateMessage(
+                    icon: Icons.error_outline,
+                    text: 'Не вдалося завантажити профіль',
+                  )
+                : const Center(child: CircularProgressIndicator());
+          }
+          // Ключ за uid: для іншого користувача форма створюється заново.
+          return _ProfileForm(
+            key: ValueKey(profile.uid),
+            profile: profile,
+            isSaving: state.isSaving,
+          );
+        },
+      ),
+    );
+  }
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileForm extends StatefulWidget {
+  const _ProfileForm({
+    super.key,
+    required this.profile,
+    required this.isSaving,
+  });
+
+  final UserProfile profile;
+  final bool isSaving;
+
+  @override
+  State<_ProfileForm> createState() => _ProfileFormState();
+}
+
+class _ProfileFormState extends State<_ProfileForm> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
-  final _phoneController = TextEditingController();
+  late final TextEditingController _phoneController;
   String? _photoUrl;
-  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    final user = AuthRepository.instance.currentUser;
-    _nameController = TextEditingController(text: user?.displayName ?? '');
-    _photoUrl = user?.photoURL;
+    _nameController = TextEditingController(text: widget.profile.name);
+    _phoneController = TextEditingController(text: widget.profile.phone);
+    _photoUrl = widget.profile.photoUrl;
   }
 
   @override
@@ -51,28 +102,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     showAppMessage(context, 'Фото вибрано. Натисніть «Зберегти зміни»');
   }
 
-  Future<void> _save() async {
-    if (_isSaving) return;
+  void _save() {
     if (!_formKey.currentState!.validate()) return;
-
     FocusScope.of(context).unfocus();
-    setState(() => _isSaving = true);
-    try {
-      // Ім'я та фото зберігаються у Firebase Authentication. Телефон
-      // перевіряється, але поки що ніде не зберігається: його запис
-      // з'явиться разом із Firestore у наступній лабораторній роботі.
-      await AuthRepository.instance.updateProfile(
-        name: _nameController.text,
-        photoUrl: _photoUrl,
-      );
-      if (!mounted) return;
-      showAppMessage(context, 'Профіль оновлено');
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      showAppError(context, error.message);
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
-    }
+    context.read<ProfileCubit>().save(
+      name: _nameController.text,
+      phone: _phoneController.text,
+      photoUrl: _photoUrl,
+    );
   }
 
   void _openChangePassword() {
@@ -92,14 +129,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       confirmLabel: 'Вийти',
     );
     if (!confirmed || !mounted) return;
-    try {
-      await AuthRepository.instance.signOut();
-      if (!mounted) return;
-      AuthGate.open(context);
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      showAppError(context, error.message);
-    }
+    context.read<AuthBloc>().add(const AuthLogoutRequested());
   }
 
   /// Тест Crashlytics: нефатальна помилка (застосунок працює далі).
@@ -114,78 +144,76 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Дані беремо з репозиторію: після updateProfile екран перемальовується
-    // й показує актуальні ім'я та пошту.
-    final user = AuthRepository.instance.currentUser;
-    final displayName = user?.displayName;
-    final shownName = (displayName == null || displayName.isEmpty)
-        ? 'Користувач'
-        : displayName;
+    final isSaving = widget.isSaving;
+    final profile = widget.profile;
 
-    return Scaffold(
-      appBar: const AppTopBar(title: 'Профіль'),
-      body: SingleChildScrollView(
-        padding: AppSpacing.screen,
-        child: Form(
-          key: _formKey,
-          autovalidateMode: AutovalidateMode.onUserInteraction,
-          child: Column(
-            spacing: AppSpacing.m,
-            children: [
-              UserAvatar(size: 96, imageUrl: _photoUrl),
-              Text(shownName, style: AppTextStyles.heading),
-              Text(user?.email ?? '', style: AppTextStyles.bodyMuted),
-              AppTextLink(label: 'Змінити фото', onTap: _pickPhoto),
-              AppTextField(
-                label: "Ім'я",
-                controller: _nameController,
-                enabled: !_isSaving,
-                textInputAction: TextInputAction.next,
-                validator: Validators.name,
+    return SingleChildScrollView(
+      padding: AppSpacing.screen,
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          spacing: AppSpacing.m,
+          children: [
+            UserAvatar(size: 96, imageUrl: _photoUrl),
+            Text(
+              profile.name.isEmpty ? 'Користувач' : profile.name,
+              style: AppTextStyles.heading,
+            ),
+            Text(profile.email, style: AppTextStyles.bodyMuted),
+            AppTextLink(label: 'Змінити фото', onTap: _pickPhoto),
+            AppTextField(
+              label: "Ім'я",
+              controller: _nameController,
+              enabled: !isSaving,
+              textInputAction: TextInputAction.next,
+              validator: Validators.name,
+            ),
+            AppTextField(
+              label: 'Телефон',
+              controller: _phoneController,
+              enabled: !isSaving,
+              hint: '+380 00 000 00 00',
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.done,
+              validator: Validators.phone,
+            ),
+            PrimaryButton(
+              label: 'Зберегти зміни',
+              isLoading: isSaving,
+              onPressed: _save,
+            ),
+            const Divider(height: AppSpacing.l * 2),
+            const SettingsSection(),
+            const Divider(height: AppSpacing.l * 2),
+            SecondaryButton(
+              label: 'Змінити пароль',
+              onPressed: isSaving ? null : _openChangePassword,
+            ),
+            SecondaryButton(
+              label: 'Вийти з акаунта',
+              color: AppColors.error,
+              onPressed: isSaving ? null : _signOut,
+            ),
+            const Divider(height: AppSpacing.l * 2),
+            const Text(
+              'Перевірка Crashlytics (лабораторна №4)',
+              style: AppTextStyles.caption,
+            ),
+            SecondaryButton(
+              label: 'Записати нефатальну помилку',
+              onPressed: _recordNonFatal,
+            ),
+            SecondaryButton(
+              label: 'Згенерувати тестовий збій',
+              color: AppColors.error,
+              // Необроблений виняток потрапляє у FlutterError.onError
+              // й надсилається до Crashlytics як фатальна помилка.
+              onPressed: () => throw StateError(
+                'Тестовий збій для Crashlytics (лабораторна №4)',
               ),
-              AppTextField(
-                label: 'Телефон',
-                controller: _phoneController,
-                enabled: !_isSaving,
-                hint: '+380 00 000 00 00',
-                keyboardType: TextInputType.phone,
-                textInputAction: TextInputAction.done,
-                validator: Validators.phone,
-              ),
-              SecondaryButton(
-                label: 'Змінити пароль',
-                onPressed: _isSaving ? null : _openChangePassword,
-              ),
-              PrimaryButton(
-                label: 'Зберегти зміни',
-                isLoading: _isSaving,
-                onPressed: _save,
-              ),
-              SecondaryButton(
-                label: 'Вийти з акаунта',
-                color: AppColors.error,
-                onPressed: _isSaving ? null : _signOut,
-              ),
-              const Divider(height: AppSpacing.l * 2),
-              const Text(
-                'Перевірка Crashlytics (лабораторна №4)',
-                style: AppTextStyles.caption,
-              ),
-              SecondaryButton(
-                label: 'Записати нефатальну помилку',
-                onPressed: _recordNonFatal,
-              ),
-              SecondaryButton(
-                label: 'Згенерувати тестовий збій',
-                color: AppColors.error,
-                // Необроблений виняток потрапляє у FlutterError.onError
-                // й надсилається до Crashlytics як фатальна помилка.
-                onPressed: () => throw StateError(
-                  'Тестовий збій для Crashlytics (лабораторна №4)',
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

@@ -8,9 +8,17 @@ import 'status_badge.dart';
 
 /// Картка побутового завдання для списків (головний екран, список завдань).
 class TaskCard extends StatelessWidget {
-  const TaskCard({super.key, required this.task, this.onTap});
+  const TaskCard({
+    super.key,
+    required this.task,
+    required this.assigneeName,
+    this.onTap,
+  });
 
   final Task task;
+
+  /// Ім'я виконавця: картка не знає про домогосподарство.
+  final String assigneeName;
   final VoidCallback? onTap;
 
   @override
@@ -46,12 +54,12 @@ class TaskCard extends StatelessWidget {
                         style: AppTextStyles.subtitle,
                       ),
                     ),
-                    StatusBadge(status: task.status),
+                    StatusBadge(status: task.effectiveStatus),
                   ],
                 ),
               ),
               Text(
-                '${task.assignee}  •  до ${task.dueShort}',
+                '$assigneeName  •  до ${task.dueShort}',
                 style: AppTextStyles.caption,
               ),
             ],

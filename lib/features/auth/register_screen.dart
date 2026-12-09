@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/constants/app_dimens.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../core/utils/ui_utils.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
-import '../../data/repositories/auth_failure.dart';
-import '../../data/repositories/auth_repository.dart';
-import '../shell/main_shell.dart';
+import 'bloc/auth_bloc.dart';
+import 'bloc/auth_event.dart';
 
-/// Екран «Реєстрація» (макет 01_registration): форма з перевіркою полів
-/// і створенням облікового запису в Firebase Authentication.
+/// Екран «Реєстрація» (макет 01_registration): форма з перевіркою полів.
+/// Обліковий запис створює [AuthBloc].
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -24,7 +23,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
-  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -35,31 +33,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (_isLoading) return;
+  void _submit() {
     if (!_formKey.currentState!.validate()) return;
-
     FocusScope.of(context).unfocus();
-    setState(() => _isLoading = true);
-    try {
-      await AuthRepository.instance.signUp(
+    context.read<AuthBloc>().add(
+      AuthRegisterRequested(
         name: _nameController.text,
         email: _emailController.text,
         password: _passwordController.text,
-      );
-      if (!mounted) return;
-      // Новий користувач ще не має домогосподарства: відкриваємо вкладку
-      // «Дім» у стані «створити або приєднатися» (схема навігації).
-      MainShell.open(context, initialIndex: 2, hasHousehold: false);
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      showAppError(context, error.message);
-    }
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final isLoading = context.select<AuthBloc, bool>(
+      (bloc) => bloc.state.isSubmitting,
+    );
+
     return Scaffold(
       appBar: const AppTopBar(title: 'Реєстрація'),
       body: SingleChildScrollView(
@@ -78,14 +69,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
               AppTextField(
                 label: "Ім'я",
                 controller: _nameController,
-                enabled: !_isLoading,
+                enabled: !isLoading,
                 textInputAction: TextInputAction.next,
                 validator: Validators.name,
               ),
               AppTextField(
                 label: 'Електронна пошта',
                 controller: _emailController,
-                enabled: !_isLoading,
+                enabled: !isLoading,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 validator: Validators.email,
@@ -93,7 +84,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               AppTextField(
                 label: 'Пароль',
                 controller: _passwordController,
-                enabled: !_isLoading,
+                enabled: !isLoading,
                 obscureText: true,
                 textInputAction: TextInputAction.next,
                 validator: Validators.password,
@@ -101,7 +92,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               AppTextField(
                 label: 'Підтвердження пароля',
                 controller: _confirmController,
-                enabled: !_isLoading,
+                enabled: !isLoading,
                 obscureText: true,
                 textInputAction: TextInputAction.done,
                 validator: (value) => Validators.confirmPassword(
@@ -112,13 +103,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               PrimaryButton(
                 label: 'Зареєструватися',
-                isLoading: _isLoading,
+                isLoading: isLoading,
                 onPressed: _submit,
               ),
               AppTextLink(
                 label: 'Вже є акаунт? Увійти',
                 onTap: () {
-                  if (!_isLoading) Navigator.of(context).maybePop();
+                  if (!isLoading) Navigator.of(context).maybePop();
                 },
               ),
             ],

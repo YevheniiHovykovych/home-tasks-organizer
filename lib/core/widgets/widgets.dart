@@ -10,6 +10,7 @@ export 'app_top_bar.dart';
 export 'primary_button.dart';
 export 'secondary_button.dart';
 export 'stat_tile.dart';
+export 'state_message.dart';
 export 'status_badge.dart';
 export 'task_card.dart';
 export 'user_avatar.dart';

@@ -1,23 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/constants/app_dimens.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/id_generator.dart';
 import '../../core/utils/ui_utils.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
-import '../../data/mock_data.dart';
+import '../../data/demo_data.dart';
+import '../../data/models/member.dart';
 import '../../data/models/task.dart';
+import '../auth/auth_context.dart';
+import '../household/cubit/household_cubit.dart';
+import 'bloc/tasks_bloc.dart';
+import 'bloc/tasks_event.dart';
 
-/// Екран «Нове завдання» (макет 04_taskform).
+/// Екран «Нове завдання» (макет 04_taskform). Якщо передано [task],
+/// працює в режимі редагування.
 ///
-/// Якщо передано [task], екран працює в режимі редагування.
-/// Стан екрана — обрані значення полів вибору та ключ форми для перевірки
-/// назви й опису; текстові поля отримують початкові значення через
-/// `initialValue`.
+/// Чернетка (значення полів до натискання «Зберегти») — локальний стан
+/// віджета; готовий об'єкт передається в [TasksBloc] подією.
 class TaskFormScreen extends StatefulWidget {
   const TaskFormScreen({super.key, this.task});
 
   final Task? task;
+
+  static Future<void> open(BuildContext context, {Task? task}) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'task_form'),
+        builder: (_) => TaskFormScreen(task: task),
+      ),
+    );
+  }
 
   @override
   State<TaskFormScreen> createState() => _TaskFormScreenState();
@@ -25,8 +40,10 @@ class TaskFormScreen extends StatefulWidget {
 
 class _TaskFormScreenState extends State<TaskFormScreen> {
   final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _titleController;
+  late final TextEditingController _descriptionController;
   String? _category;
-  String? _assignee;
+  String? _assigneeId;
   DateTime? _dueDate;
   late TaskPriority _priority;
   late TaskRepeat _repeat;
@@ -37,37 +54,51 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
   void initState() {
     super.initState();
     final task = widget.task;
+    _titleController = TextEditingController(text: task?.title);
+    _descriptionController = TextEditingController(text: task?.description);
     _category = task?.category;
-    _assignee = task?.assignee;
+    _assigneeId = task?.assigneeId;
     _dueDate = task?.dueDate;
     _priority = task?.priority ?? TaskPriority.medium;
     _repeat = task?.repeat ?? TaskRepeat.none;
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  Member? _findAssignee(List<Member> members) {
+    for (final member in members) {
+      if (member.id == _assigneeId) return member;
+    }
+    return null;
   }
 
   Future<void> _pickCategory() async {
     final value = await showOptionsSheet<String>(
       context,
       title: 'Категорія',
-      options: MockData.categories,
+      options: DemoData.categories,
       labelOf: (category) => category,
       selected: _category,
     );
     if (value != null && mounted) setState(() => _category = value);
   }
 
-  Future<void> _pickAssignee() async {
-    final value = await showOptionsSheet<String>(
+  Future<void> _pickAssignee(List<Member> members) async {
+    final value = await showOptionsSheet<Member>(
       context,
       title: 'Виконавець',
-      options: [for (final member in MockData.members) member.name],
-      labelOf: (name) => name,
-      selected: _assignee,
+      options: members,
+      labelOf: (member) => member.name,
+      selected: _findAssignee(members),
     );
-    if (value != null && mounted) setState(() => _assignee = value);
+    if (value != null && mounted) setState(() => _assigneeId = value.id);
   }
 
-  /// Вікно з варіантами повторення завдання: щодня, через день,
-  /// щотижня, щомісяця (рекомендація викладача №4).
   Future<void> _pickRepeat() async {
     final value = await showOptionsSheet<TaskRepeat>(
       context,
@@ -81,9 +112,10 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
 
   /// Вибір дати та часу виконання системними діалогами.
   Future<void> _pickDeadline() async {
+    final current = _dueDate;
     final date = await showDatePicker(
       context: context,
-      initialDate: _dueDate ?? DateTime.now(),
+      initialDate: current ?? DateTime.now(),
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
@@ -91,7 +123,9 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
 
     final time = await showTimePicker(
       context: context,
-      initialTime: const TimeOfDay(hour: 19, minute: 0),
+      initialTime: current == null
+          ? const TimeOfDay(hour: 19, minute: 0)
+          : TimeOfDay.fromDateTime(current),
     );
     if (time == null || !mounted) return;
 
@@ -106,20 +140,67 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
     });
   }
 
-  /// Без бізнес-логіки: дані не зберігаються, лише повідомлення.
   void _save() {
     if (!_formKey.currentState!.validate()) return;
-    showAppMessage(
-      context,
-      _isEditing ? 'Зміни збережено (демо)' : 'Завдання створено (демо)',
-    );
+
+    final category = _category;
+    final assigneeId = _assigneeId;
+    final dueDate = _dueDate;
+    if (category == null || assigneeId == null || dueDate == null) {
+      showAppError(context, 'Оберіть категорію, виконавця та строк виконання');
+      return;
+    }
+
+    final original = widget.task;
+    if (original == null && dueDate.isBefore(DateTime.now())) {
+      showAppError(context, 'Строк виконання має бути в майбутньому');
+      return;
+    }
+
+    final title = _titleController.text.trim();
+    final description = _descriptionController.text.trim();
+    final bloc = context.read<TasksBloc>();
+    if (original == null) {
+      bloc.add(
+        TaskAdded(
+          Task(
+            id: newId(),
+            title: title,
+            description: description,
+            category: category,
+            assigneeId: assigneeId,
+            authorId: context.currentUserId,
+            createdAt: DateTime.now(),
+            dueDate: dueDate,
+            priority: _priority,
+            repeat: _repeat,
+          ),
+        ),
+      );
+    } else {
+      bloc.add(
+        TaskUpdated(
+          original.copyWith(
+            title: title,
+            description: description,
+            category: category,
+            assigneeId: assigneeId,
+            dueDate: dueDate,
+            priority: _priority,
+            repeat: _repeat,
+          ),
+        ),
+      );
+    }
     Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final task = widget.task;
     final dueDate = _dueDate;
+    final members =
+        context.watch<HouseholdCubit>().state.household?.members ??
+        const <Member>[];
 
     return Scaffold(
       appBar: AppTopBar(
@@ -141,13 +222,13 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
             children: [
               AppTextField(
                 label: 'Назва завдання',
-                initialValue: task?.title,
+                controller: _titleController,
                 textInputAction: TextInputAction.next,
                 validator: Validators.taskTitle,
               ),
               AppTextField(
                 label: 'Опис',
-                initialValue: task?.description,
+                controller: _descriptionController,
                 keyboardType: TextInputType.multiline,
                 maxLines: 3,
                 validator: Validators.taskDescription,
@@ -160,9 +241,9 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
               ),
               AppPickerField(
                 label: 'Виконавець',
-                value: _assignee,
+                value: _findAssignee(members)?.name,
                 placeholder: 'Оберіть виконавця',
-                onTap: _pickAssignee,
+                onTap: () => _pickAssignee(members),
               ),
               AppPickerField(
                 label: 'Строк виконання',
@@ -181,8 +262,6 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                     ),
                 ],
               ),
-              // Активне поле замість підпису-«заглушки»: натискання
-              // відкриває вікно з варіантами повторення.
               AppPickerField(
                 label: 'Повторювати завдання',
                 value: _repeat.label,

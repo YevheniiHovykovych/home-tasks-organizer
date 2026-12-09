@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/constants/app_dimens.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../core/utils/ui_utils.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
-import '../../data/repositories/auth_failure.dart';
-import '../../data/repositories/auth_repository.dart';
+import 'bloc/auth_bloc.dart';
+import 'bloc/auth_event.dart';
+import 'bloc/auth_state.dart';
 
 /// Екран «Відновлення пароля»: Firebase надсилає на пошту лист
-/// із посиланням для встановлення нового пароля (п. 3.1 лабораторної №3).
+/// із посиланням для встановлення нового пароля.
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
 
@@ -20,7 +21,6 @@ class ForgotPasswordScreen extends StatefulWidget {
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
-  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -28,65 +28,55 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  Future<void> _send() async {
-    if (_isLoading) return;
+  void _send() {
     if (!_formKey.currentState!.validate()) return;
-
     FocusScope.of(context).unfocus();
-    setState(() => _isLoading = true);
-    try {
-      await AuthRepository.instance.sendPasswordResetEmail(
-        email: _emailController.text,
-      );
-      if (!mounted) return;
-      // Firebase не розкриває, чи існує акаунт із такою поштою, тому
-      // формулювання умовне.
-      showAppMessage(
-        context,
-        'Якщо акаунт із такою поштою існує, на неї надіслано лист '
-        'із посиланням для відновлення пароля',
-      );
-      Navigator.of(context).pop();
-    } on AuthFailure catch (error) {
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-      showAppError(context, error.message);
-    }
+    context.read<AuthBloc>().add(
+      AuthPasswordResetRequested(_emailController.text),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const AppTopBar(title: 'Відновлення пароля', showBack: true),
-      body: SingleChildScrollView(
-        padding: AppSpacing.screen,
-        child: Form(
-          key: _formKey,
-          autovalidateMode: AutovalidateMode.onUserInteraction,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: AppSpacing.l,
-            children: [
-              const Text(
-                'Вкажіть електронну пошту — ми надішлемо посилання '
-                'для встановлення нового пароля.',
-                style: AppTextStyles.lead,
+    // Лист надіслано — повертаємося на екран входу.
+    return BlocListener<AuthBloc, AuthState>(
+      listenWhen: (previous, current) =>
+          current.notice == AuthNotice.passwordResetSent,
+      listener: (context, state) => Navigator.of(context).pop(),
+      child: Scaffold(
+        appBar: const AppTopBar(title: 'Відновлення пароля', showBack: true),
+        body: SingleChildScrollView(
+          padding: AppSpacing.screen,
+          child: Form(
+            key: _formKey,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            child: BlocBuilder<AuthBloc, AuthState>(
+              builder: (context, state) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AppSpacing.l,
+                children: [
+                  const Text(
+                    'Вкажіть електронну пошту — ми надішлемо посилання '
+                    'для встановлення нового пароля.',
+                    style: AppTextStyles.lead,
+                  ),
+                  AppTextField(
+                    label: 'Електронна пошта',
+                    controller: _emailController,
+                    enabled: !state.isSubmitting,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.done,
+                    validator: Validators.email,
+                    onSubmitted: _send,
+                  ),
+                  PrimaryButton(
+                    label: 'Надіслати посилання',
+                    isLoading: state.isSubmitting,
+                    onPressed: _send,
+                  ),
+                ],
               ),
-              AppTextField(
-                label: 'Електронна пошта',
-                controller: _emailController,
-                enabled: !_isLoading,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.done,
-                validator: Validators.email,
-                onSubmitted: _send,
-              ),
-              PrimaryButton(
-                label: 'Надіслати посилання',
-                isLoading: _isLoading,
-                onPressed: _send,
-              ),
-            ],
+            ),
           ),
         ),
       ),
