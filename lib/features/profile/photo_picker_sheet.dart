@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimens.dart';
@@ -7,18 +8,37 @@ import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/profile_photos.dart';
 
-/// Нижня панель вибору фото профілю: готові аватари або власне
-/// HTTPS-посилання з попереднім переглядом.
+/// Що вибрав користувач у панелі фото.
+sealed class PhotoChoice {
+  const PhotoChoice();
+}
+
+/// Готове посилання на зображення.
+final class PhotoUrlChoice extends PhotoChoice {
+  const PhotoUrlChoice(this.url);
+
+  final String url;
+}
+
+/// Фото з пристрою: галерея або камера.
+final class PhotoSourceChoice extends PhotoChoice {
+  const PhotoSourceChoice(this.source);
+
+  final ImageSource source;
+}
+
+/// Нижня панель вибору фото профілю: галерея, камера, готові аватари або
+/// власне HTTPS-посилання з попереднім переглядом.
 ///
-/// Повертає обране посилання через `Navigator.pop` або `null`,
+/// Повертає [PhotoChoice] через `Navigator.pop` або `null`,
 /// якщо користувач закрив панель без вибору.
 class PhotoPickerSheet extends StatefulWidget {
   const PhotoPickerSheet({super.key, this.currentUrl});
 
   final String? currentUrl;
 
-  static Future<String?> show(BuildContext context, {String? currentUrl}) {
-    return showModalBottomSheet<String>(
+  static Future<PhotoChoice?> show(BuildContext context, {String? currentUrl}) {
+    return showModalBottomSheet<PhotoChoice>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -48,7 +68,9 @@ class _PhotoPickerSheetState extends State<PhotoPickerSheet> {
 
   void _apply() {
     if (!_formKey.currentState!.validate()) return;
-    Navigator.of(context).pop(_urlController.text.trim());
+    Navigator.of(
+      context,
+    ).pop<PhotoChoice>(PhotoUrlChoice(_urlController.text.trim()));
   }
 
   @override
@@ -72,7 +94,28 @@ class _PhotoPickerSheetState extends State<PhotoPickerSheet> {
             spacing: AppSpacing.m,
             children: [
               const Text('Фото профілю', style: AppTextStyles.title),
-              const Text('Оберіть готовий аватар', style: AppTextStyles.lead),
+              Row(
+                spacing: AppSpacing.m,
+                children: [
+                  Expanded(
+                    child: SecondaryButton(
+                      label: 'З галереї',
+                      onPressed: () => Navigator.of(context).pop<PhotoChoice>(
+                        const PhotoSourceChoice(ImageSource.gallery),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: SecondaryButton(
+                      label: 'Камера',
+                      onPressed: () => Navigator.of(context).pop<PhotoChoice>(
+                        const PhotoSourceChoice(ImageSource.camera),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const Text('або готовий аватар', style: AppTextStyles.lead),
               Wrap(
                 spacing: AppSpacing.m,
                 runSpacing: AppSpacing.m,

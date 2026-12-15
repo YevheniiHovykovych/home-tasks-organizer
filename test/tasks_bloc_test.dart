@@ -1,96 +1,94 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:home_tasks_organizer/core/utils/load_status.dart';
 import 'package:home_tasks_organizer/data/models/task.dart';
-import 'package:home_tasks_organizer/data/repositories/task_repository.dart';
 import 'package:home_tasks_organizer/features/tasks/bloc/tasks_bloc.dart';
 import 'package:home_tasks_organizer/features/tasks/bloc/tasks_event.dart';
 import 'package:home_tasks_organizer/features/tasks/bloc/tasks_state.dart';
 
 import 'support/fakes.dart';
 
+Task sampleTask() => Task(
+  id: '',
+  title: 'Випрати штори',
+  description: '',
+  category: 'Прибирання',
+  assigneeId: 'u1',
+  authorId: 'u1',
+  createdAt: DateTime.now(),
+  dueDate: DateTime.now().add(const Duration(days: 1)),
+);
+
 void main() {
-  late MemoryJsonStorage storage;
+  late FakeTaskRepository repository;
   late TasksBloc bloc;
 
   setUp(() {
-    storage = MemoryJsonStorage();
-    bloc = TasksBloc(LocalTaskRepository(storage));
+    repository = FakeTaskRepository();
+    bloc = TasksBloc(repository);
   });
 
   tearDown(() => bloc.close());
 
-  /// Надсилає подію й чекає на стан, що задовольняє умову.
-  Future<TasksState> dispatch(
-    TasksEvent event,
-    bool Function(TasksState state) done,
-  ) {
-    final result = bloc.stream.firstWhere(done);
-    bloc.add(event);
-    return result;
-  }
-
-  Future<TasksState> load() {
-    return dispatch(
-      const TasksLoadRequested(userId: 'u1', seedDemo: true),
-      (s) => s.status == LoadStatus.ready,
-    );
-  }
-
-  test('завантаження: loading, потім ready з демо-даними', () async {
+  test('підписка: loading, потім ready зі списком із репозиторію', () async {
+    await repository.add('h1', sampleTask());
     final expectation = expectLater(
       bloc.stream,
       emitsInOrder([
         isA<TasksState>().having((s) => s.status, 'status', LoadStatus.loading),
         isA<TasksState>()
             .having((s) => s.status, 'status', LoadStatus.ready)
-            .having((s) => s.tasks.length, 'tasks', 6),
+            .having((s) => s.tasks.length, 'tasks', 1),
       ]),
     );
-    bloc.add(const TasksLoadRequested(userId: 'u1', seedDemo: true));
+    bloc.add(const TasksWatchRequested('h1'));
     await expectation;
   });
 
-  test('створення, редагування, статус і видалення зберігаються', () async {
-    await load();
-    final task = Task(
-      id: 'new',
-      title: 'Випрати штори',
-      description: '',
-      category: 'Прибирання',
-      assigneeId: 'u1',
-      authorId: 'u1',
-      createdAt: DateTime.now(),
-      dueDate: DateTime.now().add(const Duration(days: 1)),
-    );
+  test('зміна в базі надходить у стан без повторного запиту', () async {
+    bloc.add(const TasksWatchRequested('h1'));
+    await bloc.stream.firstWhere((s) => s.status == LoadStatus.ready);
 
-    var state = await dispatch(
-      TaskAdded(task),
-      (s) => s.lastChange?.type == TaskChangeType.created,
-    );
-    expect(state.tasks.length, 7);
+    final updated = bloc.stream.firstWhere((s) => s.tasks.length == 1);
+    await repository.add('h1', sampleTask());
+    expect((await updated).tasks.single.title, 'Випрати штори');
+  });
 
-    state = await dispatch(
-      TaskUpdated(task.copyWith(title: 'Випрати штори й килим')),
-      (s) => s.lastChange?.type == TaskChangeType.updated,
-    );
-    expect(state.taskById('new')?.title, 'Випрати штори й килим');
+  test('зміна статусу та видалення', () async {
+    final task = await repository.add('h1', sampleTask());
+    bloc.add(const TasksWatchRequested('h1'));
+    await bloc.stream.firstWhere((s) => s.tasks.length == 1);
 
-    state = await dispatch(
-      const TaskStatusChanged(taskId: 'new', status: TaskStatus.done),
+    final statusSaved = bloc.stream.firstWhere(
+      (s) => s.taskById(task.id)?.status == TaskStatus.done,
+    );
+    final statusReported = bloc.stream.firstWhere(
       (s) => s.lastChange?.type == TaskChangeType.statusChanged,
     );
-    expect(state.taskById('new')?.status, TaskStatus.done);
+    bloc.add(TaskStatusChanged(taskId: task.id, status: TaskStatus.done));
+    await statusReported;
+    final state = await statusSaved;
+    expect(state.taskById(task.id)?.statusChangedAt, isNotNull);
 
-    // Новий репозиторій на тому самому сховищі бачить зміни.
-    final reloaded = await LocalTaskRepository(
-      storage,
-    ).load('u1', seedDemo: true);
-    expect(reloaded.length, 7);
+    final deleted = bloc.stream.firstWhere((s) => s.tasks.isEmpty);
+    bloc.add(TaskDeleted(task.id));
+    await deleted;
+    expect(repository.tasksOf('h1'), isEmpty);
+  });
 
-    state = await dispatch(
-      const TaskDeleted('new'),
-      (s) => s.lastChange?.type == TaskChangeType.deleted,
-    );
-    expect(state.taskById('new'), isNull);
+  test('приклади завдань розподіляються між учасниками', () async {
+    bloc.add(const TasksWatchRequested('h1'));
+    await bloc.stream.firstWhere((s) => s.status == LoadStatus.ready);
+
+    final filled = bloc.stream.firstWhere((s) => s.tasks.length == 6);
+    bloc.add(const TasksDemoRequested(userId: 'u1', memberIds: ['u1', 'u2']));
+    final state = await filled;
+    expect(state.tasks.map((t) => t.assigneeId).toSet(), {'u1', 'u2'});
+    expect(state.tasks.every((t) => t.authorId == 'u1'), isTrue);
+  });
+
+  test('без домогосподарства список порожній і готовий', () async {
+    final ready = bloc.stream.firstWhere((s) => s.status == LoadStatus.ready);
+    bloc.add(const TasksWatchRequested(null));
+    expect((await ready).tasks, isEmpty);
   });
 }

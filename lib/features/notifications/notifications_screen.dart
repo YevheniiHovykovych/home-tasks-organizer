@@ -46,6 +46,12 @@ class NotificationsScreen extends StatelessWidget {
       ),
       body: BlocBuilder<NotificationsCubit, NotificationsState>(
         builder: (context, state) {
+          if (state.status == LoadStatus.failure) {
+            return const StateMessage(
+              icon: Icons.error_outline,
+              text: 'Не вдалося завантажити сповіщення',
+            );
+          }
           if (state.status != LoadStatus.ready) {
             return const Center(child: CircularProgressIndicator());
           }

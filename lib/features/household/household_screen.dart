@@ -147,6 +147,7 @@ class _MemberRow extends StatelessWidget {
     return ListTile(
       leading: UserAvatar(
         size: 32,
+        imageUrl: member.photoUrl,
         child: Text(
           member.name.isEmpty ? '?' : member.name.substring(0, 1),
           style: AppTextStyles.subtitle,

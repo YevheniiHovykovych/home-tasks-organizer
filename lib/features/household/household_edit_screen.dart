@@ -56,7 +56,9 @@ class _HouseholdEditScreenState extends State<HouseholdEditScreen> {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Залишити домогосподарство?',
-      message: 'Список завдань і сповіщення на цьому пристрої буде очищено.',
+      message:
+          'Ви втратите доступ до спільних завдань. Якщо ви останній '
+          'учасник, домогосподарство буде видалено.',
       confirmLabel: 'Залишити',
     );
     if (!confirmed || !mounted) return;

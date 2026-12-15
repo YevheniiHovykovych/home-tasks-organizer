@@ -9,8 +9,7 @@ import 'cubit/household_cubit.dart';
 
 /// Екран «Приєднатися до домогосподарства» за кодом запрошення.
 ///
-/// Сервера ще немає, тому приймається лише код демонстраційного
-/// домогосподарства (A7K9-QX2).
+/// Код шукається в колекції `invites` хмарної бази даних.
 class JoinHouseholdScreen extends StatefulWidget {
   const JoinHouseholdScreen({super.key});
 
@@ -35,6 +34,10 @@ class _JoinHouseholdScreenState extends State<JoinHouseholdScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isSubmitting = context.select<HouseholdCubit, bool>(
+      (cubit) => cubit.state.isSubmitting,
+    );
+
     return BlocListener<HouseholdCubit, HouseholdState>(
       listenWhen: (previous, current) =>
           current.lastAction == HouseholdAction.joined,
@@ -66,7 +69,11 @@ class _JoinHouseholdScreenState extends State<JoinHouseholdScreen> {
                   validator: Validators.inviteCode,
                   onSubmitted: _join,
                 ),
-                PrimaryButton(label: 'Приєднатися', onPressed: _join),
+                PrimaryButton(
+                  label: 'Приєднатися',
+                  isLoading: isSubmitting,
+                  onPressed: _join,
+                ),
               ],
             ),
           ),

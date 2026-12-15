@@ -32,6 +32,10 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isSubmitting = context.select<HouseholdCubit, bool>(
+      (cubit) => cubit.state.isSubmitting,
+    );
+
     return BlocListener<HouseholdCubit, HouseholdState>(
       listenWhen: (previous, current) =>
           current.lastAction == HouseholdAction.created,
@@ -63,7 +67,11 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
                   validator: Validators.householdName,
                   onSubmitted: _create,
                 ),
-                PrimaryButton(label: 'Створити', onPressed: _create),
+                PrimaryButton(
+                  label: 'Створити',
+                  isLoading: isSubmitting,
+                  onPressed: _create,
+                ),
               ],
             ),
           ),

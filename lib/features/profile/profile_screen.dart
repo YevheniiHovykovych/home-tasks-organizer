@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimens.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/load_status.dart';
+import '../../core/utils/photo_picker.dart';
 import '../../core/utils/ui_utils.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
@@ -53,6 +55,7 @@ class ProfileScreen extends StatelessWidget {
             key: ValueKey(profile.uid),
             profile: profile,
             isSaving: state.isSaving,
+            isUploading: state.isUploading,
           );
         },
       ),
@@ -65,10 +68,12 @@ class _ProfileForm extends StatefulWidget {
     super.key,
     required this.profile,
     required this.isSaving,
+    required this.isUploading,
   });
 
   final UserProfile profile;
   final bool isSaving;
+  final bool isUploading;
 
   @override
   State<_ProfileForm> createState() => _ProfileFormState();
@@ -88,6 +93,22 @@ class _ProfileFormState extends State<_ProfileForm> {
     _photoUrl = widget.profile.photoUrl;
   }
 
+  /// Профіль у базі змінився (наприклад, на іншому пристрої): оновлюємо
+  /// поля, які користувач тут не редагував.
+  @override
+  void didUpdateWidget(_ProfileForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.profile;
+    final profile = widget.profile;
+    if (old.name != profile.name && _nameController.text == old.name) {
+      _nameController.text = profile.name;
+    }
+    if (old.phone != profile.phone && _phoneController.text == old.phone) {
+      _phoneController.text = profile.phone;
+    }
+    if (old.photoUrl != profile.photoUrl) _photoUrl = profile.photoUrl;
+  }
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -96,10 +117,25 @@ class _ProfileFormState extends State<_ProfileForm> {
   }
 
   Future<void> _pickPhoto() async {
-    final url = await PhotoPickerSheet.show(context, currentUrl: _photoUrl);
-    if (url == null || !mounted) return;
-    setState(() => _photoUrl = url);
-    showAppMessage(context, 'Фото вибрано. Натисніть «Зберегти зміни»');
+    final choice = await PhotoPickerSheet.show(context, currentUrl: _photoUrl);
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      // Готовий аватар або посилання: зберігається кнопкою «Зберегти зміни».
+      case PhotoUrlChoice(:final url):
+        setState(() => _photoUrl = url);
+        showAppMessage(context, 'Фото вибрано. Натисніть «Зберегти зміни»');
+      // Файл із пристрою: одразу завантажується у хмарне сховище.
+      case PhotoSourceChoice(:final source):
+        final cubit = context.read<ProfileCubit>();
+        try {
+          final photo = await pickPhoto(source);
+          if (photo != null) await cubit.uploadPhoto(photo);
+        } on PlatformException {
+          if (mounted) {
+            showAppError(context, 'Не вдалося відкрити галерею чи камеру');
+          }
+        }
+    }
   }
 
   void _save() {
@@ -145,6 +181,7 @@ class _ProfileFormState extends State<_ProfileForm> {
   @override
   Widget build(BuildContext context) {
     final isSaving = widget.isSaving;
+    final isUploading = widget.isUploading;
     final profile = widget.profile;
 
     return SingleChildScrollView(
@@ -161,7 +198,10 @@ class _ProfileFormState extends State<_ProfileForm> {
               style: AppTextStyles.heading,
             ),
             Text(profile.email, style: AppTextStyles.bodyMuted),
-            AppTextLink(label: 'Змінити фото', onTap: _pickPhoto),
+            if (isUploading)
+              const SizedBox(width: 160, child: LinearProgressIndicator())
+            else
+              AppTextLink(label: 'Змінити фото', onTap: _pickPhoto),
             AppTextField(
               label: "Ім'я",
               controller: _nameController,

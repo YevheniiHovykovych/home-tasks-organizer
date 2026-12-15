@@ -67,6 +67,7 @@ class MemberDetailsScreen extends StatelessWidget {
                 Center(
                   child: UserAvatar(
                     size: 72,
+                    imageUrl: member.photoUrl,
                     child: Text(
                       member.name.isEmpty ? '?' : member.name.substring(0, 1),
                       style: AppTextStyles.title,

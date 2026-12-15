@@ -1,7 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/utils/load_status.dart';
-import '../../../data/demo_data.dart';
 import '../../../data/models/auth_user.dart';
 import '../../../data/models/household.dart';
 import '../../../data/models/member.dart';
@@ -39,42 +40,44 @@ final class HouseholdState {
   }
 }
 
-/// Створення, редагування та залишення домогосподарства, керування
-/// учасниками.
+/// Стежить за домогосподарством користувача, створює, змінює та залишає
+/// його, керує учасниками.
 class HouseholdCubit extends Cubit<HouseholdState> {
   HouseholdCubit(this._repository) : super(const HouseholdState());
 
   final HouseholdRepository _repository;
   AuthUser? _user;
+  StreamSubscription<String?>? _idSubscription;
+  StreamSubscription<Household?>? _householdSubscription;
+  String? _householdId;
 
-  Future<void> load(AuthUser user, {required bool seedDemo}) async {
+  /// Підписується на посилання `users/{uid}.householdId`, а за ним — на
+  /// сам документ домогосподарства.
+  void watch(AuthUser user) {
+    if (_user?.uid == user.uid && _idSubscription != null) return;
+    _cancel();
     _user = user;
     emit(const HouseholdState(status: LoadStatus.loading));
-    try {
-      final household = await _repository.load(
-        user.uid,
-        seed: () => seedDemo ? DemoData.household(user) : null,
-      );
-      emit(HouseholdState(status: LoadStatus.ready, household: household));
-    } catch (error, stackTrace) {
-      addError(error, stackTrace);
-      emit(
-        const HouseholdState(
-          status: LoadStatus.failure,
-          errorMessage: 'Не вдалося завантажити домогосподарство',
-        ),
-      );
-    }
+    _idSubscription = _repository
+        .watchHouseholdId(user.uid)
+        .listen(_onHouseholdId, onError: _onIdError);
   }
 
   void clear() {
+    _cancel();
     _user = null;
     emit(const HouseholdState());
   }
 
   Future<void> create(String name) {
     return _run(
-      () => _repository.create(name: name, owner: _currentMember()),
+      () async {
+        final id = await _repository.create(
+          name: name,
+          owner: _currentMember(),
+        );
+        _onHouseholdId(id);
+      },
       message: 'Домогосподарство створено',
       action: HouseholdAction.created,
     );
@@ -82,18 +85,23 @@ class HouseholdCubit extends Cubit<HouseholdState> {
 
   Future<void> join(String code) {
     return _run(
-      () => _repository.join(code: code, member: _currentMember()),
+      () async {
+        final id = await _repository.join(code: code, member: _currentMember());
+        // Повторне приєднання до того самого дому не змінює профіль,
+        // тому підписку відновлюємо явно.
+        _onHouseholdId(id);
+      },
       message: 'Ви приєдналися до домогосподарства',
       action: HouseholdAction.joined,
     );
   }
 
-  Future<void> leave() {
-    return _run(
-      () async {
-        await _repository.leave();
-        return null;
-      },
+  Future<void> leave() async {
+    final household = state.household;
+    final user = _user;
+    if (household == null || user == null) return;
+    await _run(
+      () => _repository.leave(household, user.uid),
       message: 'Ви залишили домогосподарство',
       action: HouseholdAction.left,
     );
@@ -103,7 +111,7 @@ class HouseholdCubit extends Cubit<HouseholdState> {
     final household = state.household;
     if (household == null) return;
     await _run(
-      () => _repository.save(household.copyWith(name: name.trim())),
+      () => _repository.rename(household.id, name),
       message: 'Назву змінено',
     );
   }
@@ -111,27 +119,93 @@ class HouseholdCubit extends Cubit<HouseholdState> {
   Future<void> removeMember(String memberId) async {
     final household = state.household;
     if (household == null || memberId == _user?.uid) return;
-    final members = [
-      for (final member in household.members)
-        if (member.id != memberId) member,
-    ];
     await _run(
-      () => _repository.save(household.copyWith(members: members)),
+      () => _repository.removeMember(household.id, memberId),
       message: 'Учасника видалено',
     );
   }
 
-  /// Оновлює ім'я учасника після зміни профілю.
-  Future<void> renameMember(String memberId, String name) async {
+  /// Оновлює ім'я та фото учасника після зміни профілю. Виконується у фоні,
+  /// без індикатора та повідомлень.
+  Future<void> syncMember({required String name, String? photoUrl}) async {
     final household = state.household;
-    final member = household?.memberById(memberId);
-    if (household == null || member == null || member.name == name) return;
-    final members = [
-      for (final item in household.members)
-        item.id == memberId ? item.copyWith(name: name) : item,
-    ];
-    await _run(
-      () => _repository.save(household.copyWith(members: members)),
+    final member = household?.memberById(_user?.uid ?? '');
+    if (household == null || member == null) return;
+    final samePhoto = photoUrl == null || member.photoUrl == photoUrl;
+    if (member.name == name && samePhoto) return;
+    try {
+      await _repository.updateMember(
+        household.id,
+        member.copyWith(name: name, photoUrl: photoUrl),
+      );
+    } catch (error, stackTrace) {
+      addError(error, stackTrace);
+    }
+  }
+
+  void _onHouseholdId(String? householdId) {
+    if (_user == null) return; // сеанс уже завершено
+    // Уже стежимо за цим домогосподарством.
+    if (householdId != null &&
+        householdId == _householdId &&
+        _householdSubscription != null) {
+      return;
+    }
+    _householdSubscription?.cancel();
+    _householdSubscription = null;
+    _householdId = householdId;
+    if (householdId == null) {
+      _emitData(null);
+      return;
+    }
+    if (state.household?.id != householdId) {
+      _emitData(null, status: LoadStatus.loading);
+    }
+    _householdSubscription = _repository.watchHousehold(householdId).listen((
+      household,
+    ) {
+      // Копія з кешу, у якій користувача немає серед учасників, не
+      // показується.
+      final isMember = household?.memberById(_user?.uid ?? '') != null;
+      _emitData(isMember ? household : null);
+    }, onError: _onHouseholdError);
+  }
+
+  void _onHouseholdError(Object error, StackTrace stackTrace) {
+    // Після помилки потік завершується: наступна підписка буде новою.
+    _householdSubscription?.cancel();
+    _householdSubscription = null;
+    if (error is HouseholdAccessLost) {
+      emit(
+        HouseholdState(
+          status: LoadStatus.ready,
+          isSubmitting: state.isSubmitting,
+          errorMessage: 'Доступ до домогосподарства закрито',
+        ),
+      );
+      return;
+    }
+    _onIdError(error, stackTrace);
+  }
+
+  void _onIdError(Object error, StackTrace stackTrace) {
+    addError(error, stackTrace);
+    emit(
+      const HouseholdState(
+        status: LoadStatus.failure,
+        errorMessage: 'Не вдалося завантажити домогосподарство',
+      ),
+    );
+  }
+
+  /// Публікує дані з бази, не скасовуючи ознаку виконання дії.
+  void _emitData(Household? household, {LoadStatus status = LoadStatus.ready}) {
+    emit(
+      HouseholdState(
+        status: status,
+        household: household,
+        isSubmitting: state.isSubmitting,
+      ),
     );
   }
 
@@ -140,11 +214,11 @@ class HouseholdCubit extends Cubit<HouseholdState> {
     if (user == null) {
       throw const HouseholdException('Сеанс завершено. Увійдіть знову');
     }
-    return Member(id: user.uid, name: user.shownName);
+    return Member(id: user.uid, name: user.shownName, photoUrl: user.photoUrl);
   }
 
   Future<void> _run(
-    Future<Household?> Function() operation, {
+    Future<void> Function() operation, {
     String? message,
     HouseholdAction? action,
   }) async {
@@ -157,11 +231,11 @@ class HouseholdCubit extends Cubit<HouseholdState> {
       ),
     );
     try {
-      final household = await operation();
+      await operation();
       emit(
         HouseholdState(
-          status: LoadStatus.ready,
-          household: household,
+          status: state.status,
+          household: state.household,
           message: message,
           lastAction: action,
         ),
@@ -182,5 +256,19 @@ class HouseholdCubit extends Cubit<HouseholdState> {
         errorMessage: message,
       ),
     );
+  }
+
+  void _cancel() {
+    _idSubscription?.cancel();
+    _householdSubscription?.cancel();
+    _idSubscription = null;
+    _householdSubscription = null;
+    _householdId = null;
+  }
+
+  @override
+  Future<void> close() {
+    _cancel();
+    return super.close();
   }
 }

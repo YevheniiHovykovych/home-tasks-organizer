@@ -2,17 +2,15 @@ import '../../../core/utils/load_status.dart';
 import '../../../data/models/task.dart';
 import 'task_filter.dart';
 
-/// Що саме щойно змінилося (для повідомлень і сповіщень).
-enum TaskChangeType { created, updated, statusChanged, deleted }
+/// Що саме щойно змінилося (для повідомлень і сповіщень). Створення та
+/// редагування обробляють `CreateTaskBloc` і `UpdateTaskBloc`.
+enum TaskChangeType { statusChanged, deleted }
 
 class TaskChange {
-  const TaskChange(this.type, this.task, {this.previous});
+  const TaskChange(this.type, this.task);
 
   final TaskChangeType type;
   final Task task;
-
-  /// Завдання до зміни (для редагування).
-  final Task? previous;
 }
 
 /// Незмінний стан списку завдань.

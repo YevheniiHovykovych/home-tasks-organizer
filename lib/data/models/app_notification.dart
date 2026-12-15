@@ -1,7 +1,8 @@
 /// Тип сповіщення застосунку.
 enum NotificationType { deadline, assigned, statusChanged }
 
-/// Сповіщення в історії застосунку.
+/// Сповіщення в історії користувача
+/// (документ `users/{uid}/notifications/{id}`).
 ///
 /// Назва `AppNotification`, бо `Notification` уже є класом Flutter.
 class AppNotification {
@@ -12,16 +13,24 @@ class AppNotification {
     required this.createdAt,
     this.taskId,
     this.isRead = false,
+    this.isDeleted = false,
+    this.senderId = '',
+    this.householdId,
   });
 
-  factory AppNotification.fromJson(Map<String, dynamic> json) {
+  factory AppNotification.fromMap(String id, Map<String, dynamic> map) {
     return AppNotification(
-      id: json['id'] as String,
-      type: NotificationType.values.byName(json['type'] as String),
-      message: json['message'] as String,
-      createdAt: DateTime.parse(json['createdAt'] as String),
-      taskId: json['taskId'] as String?,
-      isRead: json['isRead'] as bool? ?? false,
+      id: id,
+      type:
+          NotificationType.values.asNameMap()[map['type']] ??
+          NotificationType.statusChanged,
+      message: map['message'] as String? ?? '',
+      createdAt: map['createdAt'] as DateTime? ?? DateTime.now(),
+      taskId: map['taskId'] as String?,
+      isRead: map['isRead'] as bool? ?? false,
+      isDeleted: map['isDeleted'] as bool? ?? false,
+      senderId: map['senderId'] as String? ?? '',
+      householdId: map['householdId'] as String?,
     );
   }
 
@@ -34,6 +43,15 @@ class AppNotification {
   final String? taskId;
   final bool isRead;
 
+  /// Видалене нагадування лише приховується, щоб не створити його вдруге.
+  final bool isDeleted;
+
+  /// Хто надіслав сповіщення (перевіряється правилами доступу).
+  final String senderId;
+
+  /// Домогосподарство, у межах якого надіслано сповіщення.
+  final String? householdId;
+
   AppNotification asRead() {
     return AppNotification(
       id: id,
@@ -42,15 +60,20 @@ class AppNotification {
       createdAt: createdAt,
       taskId: taskId,
       isRead: true,
+      isDeleted: isDeleted,
+      senderId: senderId,
+      householdId: householdId,
     );
   }
 
-  Map<String, dynamic> toJson() => {
-    'id': id,
+  Map<String, dynamic> toMap() => {
     'type': type.name,
     'message': message,
-    'createdAt': createdAt.toIso8601String(),
+    'createdAt': createdAt,
     'taskId': taskId,
     'isRead': isRead,
+    'isDeleted': isDeleted,
+    'senderId': senderId,
+    'householdId': householdId,
   };
 }

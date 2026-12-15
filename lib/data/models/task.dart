@@ -61,22 +61,31 @@ class Task {
     this.status = TaskStatus.planned,
     this.priority = TaskPriority.medium,
     this.repeat = TaskRepeat.none,
+    this.photoUrl,
+    this.statusChangedAt,
   });
 
-  /// Відновлює завдання з JSON локального сховища.
-  factory Task.fromJson(Map<String, dynamic> json) {
+  /// Відновлює завдання з документа бази даних. Ідентифікатор [id] —
+  /// це назва документа, тому серед полів його немає. Дати вже перетворені
+  /// репозиторієм із `Timestamp` на [DateTime].
+  factory Task.fromMap(String id, Map<String, dynamic> map) {
     return Task(
-      id: json['id'] as String,
-      title: json['title'] as String,
-      description: json['description'] as String,
-      category: json['category'] as String,
-      assigneeId: json['assigneeId'] as String,
-      authorId: json['authorId'] as String,
-      createdAt: DateTime.parse(json['createdAt'] as String),
-      dueDate: DateTime.parse(json['dueDate'] as String),
-      status: TaskStatus.values.byName(json['status'] as String),
-      priority: TaskPriority.values.byName(json['priority'] as String),
-      repeat: TaskRepeat.values.byName(json['repeat'] as String),
+      id: id,
+      title: map['title'] as String? ?? '',
+      description: map['description'] as String? ?? '',
+      category: map['category'] as String? ?? '',
+      assigneeId: map['assigneeId'] as String? ?? '',
+      authorId: map['authorId'] as String? ?? '',
+      createdAt: map['createdAt'] as DateTime? ?? DateTime.now(),
+      dueDate: map['dueDate'] as DateTime? ?? DateTime.now(),
+      status:
+          TaskStatus.values.asNameMap()[map['status']] ?? TaskStatus.planned,
+      priority:
+          TaskPriority.values.asNameMap()[map['priority']] ??
+          TaskPriority.medium,
+      repeat: TaskRepeat.values.asNameMap()[map['repeat']] ?? TaskRepeat.none,
+      photoUrl: map['photoUrl'] as String?,
+      statusChangedAt: map['statusChangedAt'] as DateTime?,
     );
   }
 
@@ -94,6 +103,12 @@ class Task {
   final TaskPriority priority;
   final TaskRepeat repeat;
 
+  /// Фото-підтвердження виконання: посилання на файл у хмарному сховищі.
+  final String? photoUrl;
+
+  /// Коли востаннє змінювали статус.
+  final DateTime? statusChangedAt;
+
   /// Статус на момент [moment]: незавершене завдання, строк якого минув,
   /// вважається простроченим.
   TaskStatus statusAt(DateTime moment) {
@@ -110,6 +125,7 @@ class Task {
       status == TaskStatus.done || status == TaskStatus.cancelled;
 
   Task copyWith({
+    String? id,
     String? title,
     String? description,
     String? category,
@@ -118,9 +134,11 @@ class Task {
     TaskStatus? status,
     TaskPriority? priority,
     TaskRepeat? repeat,
+    String? photoUrl,
+    DateTime? statusChangedAt,
   }) {
     return Task(
-      id: id,
+      id: id ?? this.id,
       title: title ?? this.title,
       description: description ?? this.description,
       category: category ?? this.category,
@@ -131,21 +149,25 @@ class Task {
       status: status ?? this.status,
       priority: priority ?? this.priority,
       repeat: repeat ?? this.repeat,
+      photoUrl: photoUrl ?? this.photoUrl,
+      statusChangedAt: statusChangedAt ?? this.statusChangedAt,
     );
   }
 
-  Map<String, dynamic> toJson() => {
-    'id': id,
+  /// Поля документа бази даних.
+  Map<String, dynamic> toMap() => {
     'title': title,
     'description': description,
     'category': category,
     'assigneeId': assigneeId,
     'authorId': authorId,
-    'createdAt': createdAt.toIso8601String(),
-    'dueDate': dueDate.toIso8601String(),
+    'createdAt': createdAt,
+    'dueDate': dueDate,
     'status': status.name,
     'priority': priority.name,
     'repeat': repeat.name,
+    'photoUrl': photoUrl,
+    'statusChangedAt': statusChangedAt,
   };
 
   /// Кількість днів від сьогодні до строку (-1 — вчора, 1 — завтра).

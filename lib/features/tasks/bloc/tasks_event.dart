@@ -6,35 +6,33 @@ sealed class TasksEvent {
   const TasksEvent();
 }
 
-final class TasksLoadRequested extends TasksEvent {
-  const TasksLoadRequested({required this.userId, required this.seedDemo});
+/// Стежити за завданнями домогосподарства (`null` — його немає).
+final class TasksWatchRequested extends TasksEvent {
+  const TasksWatchRequested(this.householdId);
 
-  final String userId;
-  final bool seedDemo;
+  final String? householdId;
+}
+
+/// Внутрішня подія: із бази надійшов новий список завдань.
+final class TasksReceived extends TasksEvent {
+  const TasksReceived(this.householdId, this.tasks);
+
+  final String householdId;
+  final List<Task> tasks;
+}
+
+/// Внутрішня подія: потік завдань завершився помилкою.
+final class TasksStreamFailed extends TasksEvent {
+  const TasksStreamFailed(this.householdId, this.error, this.stackTrace);
+
+  final String householdId;
+  final Object error;
+  final StackTrace stackTrace;
 }
 
 /// Вихід з акаунта: прибрати завдання з пам'яті.
 final class TasksCleared extends TasksEvent {
   const TasksCleared();
-}
-
-/// Домогосподарство змінилося: замінити список завдань.
-final class TasksReseeded extends TasksEvent {
-  const TasksReseeded({required this.seedDemo});
-
-  final bool seedDemo;
-}
-
-final class TaskAdded extends TasksEvent {
-  const TaskAdded(this.task);
-
-  final Task task;
-}
-
-final class TaskUpdated extends TasksEvent {
-  const TaskUpdated(this.task);
-
-  final Task task;
 }
 
 final class TaskStatusChanged extends TasksEvent {
@@ -48,6 +46,14 @@ final class TaskDeleted extends TasksEvent {
   const TaskDeleted(this.taskId);
 
   final String taskId;
+}
+
+/// Додати приклади завдань у порожнє домогосподарство.
+final class TasksDemoRequested extends TasksEvent {
+  const TasksDemoRequested({required this.userId, required this.memberIds});
+
+  final String userId;
+  final List<String> memberIds;
 }
 
 final class TaskFilterChanged extends TasksEvent {

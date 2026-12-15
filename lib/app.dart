@@ -6,6 +6,7 @@ import 'app_dependencies.dart';
 import 'core/theme/app_theme.dart';
 import 'data/repositories/auth_repository.dart';
 import 'data/repositories/household_repository.dart';
+import 'data/repositories/media_repository.dart';
 import 'data/repositories/notification_repository.dart';
 import 'data/repositories/profile_repository.dart';
 import 'data/repositories/settings_repository.dart';
@@ -53,6 +54,7 @@ class HomeTasksApp extends StatelessWidget {
         RepositoryProvider<NotificationRepository>.value(
           value: dependencies.notifications,
         ),
+        RepositoryProvider<MediaRepository>.value(value: dependencies.media),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -62,8 +64,10 @@ class HomeTasksApp extends StatelessWidget {
                   ..add(const AuthStarted()),
           ),
           BlocProvider<ProfileCubit>(
-            create: (context) =>
-                ProfileCubit(context.read<ProfileRepository>()),
+            create: (context) => ProfileCubit(
+              context.read<ProfileRepository>(),
+              context.read<MediaRepository>(),
+            ),
           ),
           BlocProvider<SettingsCubit>(
             create: (context) =>

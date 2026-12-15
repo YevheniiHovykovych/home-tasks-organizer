@@ -10,16 +10,26 @@ class Household {
     required this.members,
   });
 
-  factory Household.fromJson(Map<String, dynamic> json) {
+  /// Відновлює домогосподарство з документа `households/{id}`. Учасники
+  /// зберігаються як словник `uid → поля учасника`, щоб правила доступу
+  /// могли перевірити, чи є користувач учасником.
+  factory Household.fromMap(String id, Map<String, dynamic> map) {
+    final data = map['members'] as Map<String, dynamic>? ?? const {};
+    final members = [
+      for (final entry in data.entries)
+        Member.fromMap(entry.key, entry.value as Map<String, dynamic>),
+    ];
+    // Словник не гарантує порядку: сортуємо за датою приєднання.
+    members.sort(
+      (a, b) =>
+          (a.joinedAt ?? DateTime(0)).compareTo(b.joinedAt ?? DateTime(0)),
+    );
     return Household(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      inviteCode: json['inviteCode'] as String,
-      createdAt: DateTime.parse(json['createdAt'] as String),
-      members: [
-        for (final member in json['members'] as List<dynamic>)
-          Member.fromJson(member as Map<String, dynamic>),
-      ],
+      id: id,
+      name: map['name'] as String? ?? '',
+      inviteCode: map['inviteCode'] as String? ?? '',
+      createdAt: map['createdAt'] as DateTime? ?? DateTime.now(),
+      members: members,
     );
   }
 
@@ -53,11 +63,10 @@ class Household {
     );
   }
 
-  Map<String, dynamic> toJson() => {
-    'id': id,
+  Map<String, dynamic> toMap() => {
     'name': name,
     'inviteCode': inviteCode,
-    'createdAt': createdAt.toIso8601String(),
-    'members': [for (final member in members) member.toJson()],
+    'createdAt': createdAt,
+    'members': {for (final member in members) member.id: member.toMap()},
   };
 }

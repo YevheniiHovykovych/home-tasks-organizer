@@ -42,7 +42,10 @@ dependencies:
   firebase_crashlytics: ^6.0.1
   flutter_bloc: ^9.1.2
   shared_preferences: ^2.5.6
-  path_provider: ^2.1.6
+  # Хмарна база даних, хмарне сховище файлів і вибір фото (лабораторна №6).
+  cloud_firestore: ^7.1.0
+  storage_client: ^2.8.1
+  image_picker: ^1.2.0
 
 dev_dependencies:
   flutter_test:

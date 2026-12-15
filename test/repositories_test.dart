@@ -1,12 +1,11 @@
-import 'dart:io';
-
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:home_tasks_organizer/data/demo_data.dart';
+import 'package:home_tasks_organizer/data/firestore/firestore_utils.dart';
 import 'package:home_tasks_organizer/data/models/app_settings.dart';
+import 'package:home_tasks_organizer/data/models/household.dart';
 import 'package:home_tasks_organizer/data/models/member.dart';
-import 'package:home_tasks_organizer/data/repositories/household_repository.dart';
+import 'package:home_tasks_organizer/data/models/task.dart';
 import 'package:home_tasks_organizer/data/repositories/settings_repository.dart';
-import 'package:home_tasks_organizer/data/storage/json_storage.dart';
 
 import 'support/fakes.dart';
 
@@ -24,43 +23,57 @@ void main() {
     expect(restored.hideCompleted, isTrue);
   });
 
-  test('домогосподарство: створення, приєднання, вихід', () async {
-    const user = Member(id: 'u1', name: 'Євгеній');
-    final repository = LocalHouseholdRepository(MemoryJsonStorage());
-    expect(await repository.load('u1', seed: () => null), isNull);
-
-    final created = await repository.create(name: 'Мій дім', owner: user);
-    expect(created.isAdmin('u1'), isTrue);
-    expect(created.inviteCode.length, 8);
-
-    await expectLater(
-      repository.join(code: 'ZZZZ-999', member: user),
-      throwsA(isA<HouseholdException>()),
+  test('завдання перетворюється на документ і назад', () {
+    final task = Task(
+      id: 't1',
+      title: 'Помити посуд',
+      description: 'Після вечері',
+      category: 'Кухня',
+      assigneeId: 'u2',
+      authorId: 'u1',
+      createdAt: DateTime(2026, 12, 1, 10),
+      dueDate: DateTime(2026, 12, 2, 19),
+      status: TaskStatus.inProgress,
+      priority: TaskPriority.high,
+      repeat: TaskRepeat.daily,
     );
-    final joined = await repository.join(
-      code: DemoData.inviteCode.toLowerCase(),
-      member: user,
-    );
-    expect(joined.isAdmin('u1'), isFalse);
 
-    await repository.leave();
-    expect(await repository.load('u1', seed: () => joined), isNull);
+    // Firestore повертає дати як Timestamp.
+    final document = {
+      ...task.toMap(),
+      'createdAt': Timestamp.fromDate(task.createdAt),
+      'dueDate': Timestamp.fromDate(task.dueDate),
+    };
+    final restored = Task.fromMap('t1', dartData(document));
+
+    expect(restored.title, task.title);
+    expect(restored.dueDate, task.dueDate);
+    expect(restored.status, TaskStatus.inProgress);
+    expect(restored.priority, TaskPriority.high);
+    expect(restored.photoUrl, isNull);
   });
 
-  test('файлове сховище записує та читає JSON', () async {
-    final directory = await Directory.systemTemp.createTemp('lr5_');
-    addTearDown(() => directory.delete(recursive: true));
-    final storage = FileJsonStorage(() async => directory);
+  test('учасники домогосподарства впорядковані за датою приєднання', () {
+    final household = Household(
+      id: 'h1',
+      name: 'Мій дім',
+      inviteCode: 'A7K9-QX2',
+      createdAt: DateTime(2026, 12),
+      members: [
+        Member(id: 'u2', name: 'Олена', joinedAt: DateTime(2026, 12, 5)),
+        Member(
+          id: 'u1',
+          name: 'Євгеній',
+          isAdmin: true,
+          joinedAt: DateTime(2026, 12),
+        ),
+      ],
+    );
 
-    expect(await storage.read('list'), isNull);
-    await storage.write('list', [
-      {'id': '1'},
-    ]);
-    expect(await storage.read('list'), [
-      {'id': '1'},
-    ]);
+    final restored = Household.fromMap('h1', household.toMap());
 
-    await storage.delete('list');
-    expect(await storage.read('list'), isNull);
+    expect(restored.members.map((m) => m.id), ['u1', 'u2']);
+    expect(restored.isAdmin('u1'), isTrue);
+    expect(restored.memberName('u2'), 'Олена');
   });
 }

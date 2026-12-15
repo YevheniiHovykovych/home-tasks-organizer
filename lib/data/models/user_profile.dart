@@ -1,5 +1,5 @@
-/// Профіль користувача: ім'я, пошта й фото надходять із Firebase
-/// Authentication, телефон зберігається локально на пристрої.
+/// Профіль користувача (документ `users/{uid}`). Ім'я та фото також
+/// дублюються у Firebase Authentication.
 class UserProfile {
   const UserProfile({
     required this.uid,

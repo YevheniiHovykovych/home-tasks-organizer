@@ -6,6 +6,7 @@ import '../../core/constants/app_dimens.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/utils/load_status.dart';
 import '../../core/widgets/widgets.dart';
+import '../../data/models/household.dart';
 import '../../data/models/task.dart';
 import '../auth/auth_context.dart';
 import '../household/cubit/household_cubit.dart';
@@ -14,6 +15,7 @@ import '../notifications/notifications_screen.dart';
 import '../settings/cubit/settings_cubit.dart';
 import '../tasks/bloc/task_query.dart';
 import '../tasks/bloc/tasks_bloc.dart';
+import '../tasks/bloc/tasks_event.dart';
 import '../tasks/bloc/tasks_state.dart';
 import '../tasks/widgets/task_tile.dart';
 
@@ -71,7 +73,7 @@ class HomeScreen extends StatelessWidget {
               onAction: onOpenHousehold,
             );
           }
-          return _Dashboard(state: state);
+          return _Dashboard(state: state, household: household);
         },
       ),
     );
@@ -81,9 +83,20 @@ class HomeScreen extends StatelessWidget {
 /// Вміст головного екрана на сліверах: сітка статистики та список
 /// найближчих завдань прокручуються як одне ціле.
 class _Dashboard extends StatelessWidget {
-  const _Dashboard({required this.state});
+  const _Dashboard({required this.state, required this.household});
 
   final TasksState state;
+  final Household household;
+
+  /// Приклади завдань, розподілені між учасниками домогосподарства.
+  void _addDemoTasks(BuildContext context) {
+    context.read<TasksBloc>().add(
+      TasksDemoRequested(
+        userId: context.currentUserId,
+        memberIds: [for (final member in household.members) member.id],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -132,12 +145,23 @@ class _Dashboard extends StatelessWidget {
           ),
         ),
         if (nearest.isEmpty)
-          const SliverToBoxAdapter(
+          SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppSpacing.l),
-              child: Text(
-                'Активних завдань немає',
-                style: AppTextStyles.bodyMuted,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AppSpacing.m,
+                children: [
+                  const Text(
+                    'Активних завдань немає',
+                    style: AppTextStyles.bodyMuted,
+                  ),
+                  if (state.tasks.isEmpty)
+                    SecondaryButton(
+                      label: 'Додати приклади завдань',
+                      onPressed: () => _addDemoTasks(context),
+                    ),
+                ],
               ),
             ),
           ),
