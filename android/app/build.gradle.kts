@@ -18,6 +18,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Середовища (flavors): dev і prod збираються з одного коду, але
+    // відрізняються назвою, іконкою, суфіксом версії та Dart-конфігурацією.
+    flavorDimensions += "environment"
+    productFlavors {
+        create("dev") {
+            dimension = "environment"
+            versionNameSuffix = "-dev"
+        }
+        create("prod") {
+            dimension = "environment"
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.example.home_tasks_organizer"

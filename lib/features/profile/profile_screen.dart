@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_dimens.dart';
 import '../../core/theme/app_text_styles.dart';
@@ -253,6 +254,11 @@ class _ProfileFormState extends State<_ProfileForm> {
                 'Тестовий збій для Crashlytics (лабораторна №4)',
               ),
             ),
+            // Показує dev/prod-конфігурацію поточного запуску (лабораторна №7).
+            if (AppConfig.current.showEnvironmentBadge) ...[
+              const Divider(height: AppSpacing.l * 2),
+              const EnvironmentInfo(),
+            ],
           ],
         ),
       ),

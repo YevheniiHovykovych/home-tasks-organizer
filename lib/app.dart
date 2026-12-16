@@ -3,7 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'app_dependencies.dart';
+import 'core/config/app_config.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/environment_banner.dart';
 import 'data/repositories/auth_repository.dart';
 import 'data/repositories/household_repository.dart';
 import 'data/repositories/media_repository.dart';
@@ -31,10 +33,14 @@ class HomeTasksApp extends StatelessWidget {
     super.key,
     required this.dependencies,
     this.navigatorObservers = const [],
+    this.config = AppConfig.current,
   });
 
   final AppDependencies dependencies;
   final List<NavigatorObserver> navigatorObservers;
+
+  /// Конфігурація середовища (dev/prod).
+  final AppConfig config;
 
   @override
   Widget build(BuildContext context) {
@@ -86,9 +92,14 @@ class HomeTasksApp extends StatelessWidget {
           ),
         ],
         child: MaterialApp(
-          title: 'Органайзер домашніх справ',
+          title: config.appName,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
+          // Кольорова смуга вгорі екрана позначає dev-середовище.
+          builder: (context, child) => EnvironmentBanner(
+            config: config,
+            child: child ?? const SizedBox.shrink(),
+          ),
           // Українська локалізація стандартних діалогів (дата, час).
           locale: const Locale('uk'),
           supportedLocales: const [Locale('uk')],

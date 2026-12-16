@@ -1,0 +1,5 @@
+{
+  "APP_ENV": "dev",
+  "ENABLE_LOGGING": "true",
+  "SHOW_ENV_BADGE": "true"
+}

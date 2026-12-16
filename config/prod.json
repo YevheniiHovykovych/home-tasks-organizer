@@ -1,0 +1,5 @@
+{
+  "APP_ENV": "prod",
+  "ENABLE_LOGGING": "false",
+  "SHOW_ENV_BADGE": "false"
+}

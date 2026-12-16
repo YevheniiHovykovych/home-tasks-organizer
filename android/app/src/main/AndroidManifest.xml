@@ -2,7 +2,7 @@
     <!-- Доступ до мережі для Firebase і Supabase (у release-збірці також). -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="home_tasks_organizer"
+        android:label="@string/app_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

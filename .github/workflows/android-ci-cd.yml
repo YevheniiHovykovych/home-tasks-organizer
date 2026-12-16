@@ -1,0 +1,123 @@
+name: Android CI/CD
+
+# Автоматична збірка Android-застосунку з вибором середовища (flavor) та
+# розгортанням у Firebase App Distribution.
+#   push у main          -> flavor dev  (збірка + розгортання)
+#   тег v*.*.*           -> flavor prod (збірка + розгортання)
+#   pull request у main  -> flavor dev  (лише перевірка, без розгортання)
+#   ручний запуск        -> flavor за вибором (dev або prod)
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Середовище збірки'
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+# Нова збірка тієї самої гілки скасовує попередню, що ще виконується.
+concurrency:
+  group: android-ci-cd-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.47.4'
+  JAVA_VERSION: '17'
+  # Ідентифікатор Android-застосунку у Firebase (не є секретом).
+  FIREBASE_APP_ID: '1:678717102643:android:d265837f183fcce83c6146'
+
+jobs:
+  build-and-deploy:
+    name: Збірка та розгортання
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # true, якщо у репозиторії створено секрет FIREBASE_SERVICE_ACCOUNT.
+      HAS_FIREBASE_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+
+    steps:
+      - name: Визначити середовище (flavor)
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            FLAVOR="$INPUT_ENVIRONMENT"
+          elif [[ "$REF" == refs/tags/v* ]]; then
+            FLAVOR="prod"
+          else
+            FLAVOR="dev"
+          fi
+          echo "flavor=$FLAVOR" >> "$GITHUB_OUTPUT"
+          echo "Середовище збірки: $FLAVOR"
+
+      - name: Клонувати репозиторій
+        uses: actions/checkout@v6
+
+      - name: Встановити Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Встановити Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Версії інструментів
+        run: flutter --version
+
+      - name: Встановити залежності
+        run: flutter pub get
+
+      - name: Статичний аналіз коду
+        run: flutter analyze
+
+      - name: Модульні тести
+        run: flutter test
+
+      - name: Зібрати APK
+        env:
+          FLAVOR: ${{ steps.target.outputs.flavor }}
+        run: >
+          flutter build apk --release
+          --flavor "$FLAVOR"
+          --dart-define-from-file="config/$FLAVOR.json"
+          --build-number="${{ github.run_number }}"
+
+      - name: Зберегти APK як артефакт
+        uses: actions/upload-artifact@v5
+        with:
+          name: apk-${{ steps.target.outputs.flavor }}
+          path: build/app/outputs/flutter-apk/app-${{ steps.target.outputs.flavor }}-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Розгорнути у Firebase App Distribution
+        if: github.event_name != 'pull_request' && env.HAS_FIREBASE_CREDENTIALS == 'true'
+        uses: wzieba/Firebase-Distribution-Github-Action@v1
+        with:
+          appId: ${{ env.FIREBASE_APP_ID }}
+          serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          groups: testers
+          file: build/app/outputs/flutter-apk/app-${{ steps.target.outputs.flavor }}-release.apk
+          releaseNotes: >-
+            Середовище: ${{ steps.target.outputs.flavor }}.
+            Збірка №${{ github.run_number }}, коміт ${{ github.sha }}.
+
+      - name: Розгортання пропущено
+        if: github.event_name != 'pull_request' && env.HAS_FIREBASE_CREDENTIALS != 'true'
+        run: echo "Секрет FIREBASE_SERVICE_ACCOUNT не задано, розгортання пропущено."

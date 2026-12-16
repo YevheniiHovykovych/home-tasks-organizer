@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'app_dependencies.dart';
 import 'core/bloc/app_bloc_observer.dart';
+import 'core/config/app_config.dart';
 import 'data/repositories/firebase_auth_repository.dart';
 import 'data/repositories/firestore_household_repository.dart';
 import 'data/repositories/firestore_notification_repository.dart';
@@ -43,8 +44,14 @@ Future<void> main() async {
     return true;
   };
 
+  // Конфігурація середовища (dev/prod) приходить із --dart-define-from-file.
+  const config = AppConfig.current;
+  if (config.enableLogging) {
+    debugPrint('Середовище: ${config.environment.code}');
+  }
+
   // Зміни станів і помилки всіх BLoC.
-  Bloc.observer = AppBlocObserver();
+  Bloc.observer = AppBlocObserver(enableLogging: config.enableLogging);
 
   final preferences = await SharedPreferences.getInstance();
   final auth = FirebaseAuthRepository();
@@ -61,6 +68,7 @@ Future<void> main() async {
   runApp(
     HomeTasksApp(
       dependencies: dependencies,
+      config: config,
       // Надсилає в Firebase Analytics screen_view для іменованих маршрутів.
       navigatorObservers: [AnalyticsService.instance.observer],
     ),
